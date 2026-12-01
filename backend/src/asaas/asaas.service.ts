@@ -35,47 +35,53 @@ type AsaasCheckoutComLink = AsaasCheckout & {
 
 @Injectable()
 export class AsaasService {
+
   private readonly baseUrl: string;
+
   private readonly apiKey: string;
+
   private readonly userAgent: string;
 
   private readonly checkoutSuccessUrl: string;
-  private readonly checkoutCancelUrl: string;
-  private readonly checkoutExpiredUrl: string;
 
+  private readonly checkoutCancelUrl: string;
+
+  private readonly checkoutExpiredUrl: string;
   constructor(
+
     private readonly configService: ConfigService,
+
     private readonly prisma: PrismaService,
   ) {
     this.baseUrl = (
       this.configService.get<string>('ASAAS_BASE_URL') ??
       'https://api-sandbox.asaas.com/v3'
     ).replace(/\/$/, '');
-
     this.apiKey =
       this.configService.get<string>('ASAAS_API_KEY')?.trim() ?? '';
-
     this.userAgent =
       this.configService.get<string>('ASAAS_USER_AGENT')?.trim() ??
       'RouteCash/1.0';
-
     this.checkoutSuccessUrl =
       this.configService.get<string>('ASAAS_CHECKOUT_SUCCESS_URL') ??
       'https://example.com/routecash/sucesso';
-
     this.checkoutCancelUrl =
       this.configService.get<string>('ASAAS_CHECKOUT_CANCEL_URL') ??
       'https://example.com/routecash/cancelado';
-
     this.checkoutExpiredUrl =
       this.configService.get<string>('ASAAS_CHECKOUT_EXPIRED_URL') ??
       'https://example.com/routecash/expirado';
   }
 
   // ============================================
+
   // HEADERS ASAAS
+
   // ============================================
 
+  // BANCA: Responsável pela autenticação DAS CHAMADAS QUE O ROUTE CASH FAZ ao Asaas.
+  // A API Key vai em access_token e nunca deve ser colocada no aplicativo Flutter.
+  // Diferente do ASAAS_WEBHOOK_TOKEN, usado para autenticar requisições RECEBIDAS.
   private getHeaders(): Record<string, string> {
     if (!this.apiKey) {
       throw new InternalServerErrorException(
@@ -92,9 +98,14 @@ export class AsaasService {
   }
 
   // ============================================
+
   // REQUISIÇÃO GENÉRICA
+
   // ============================================
 
+  // BANCA: Centraliza requisições HTTP à API externa.
+  // Reutiliza a autenticação, interpreta a resposta JSON e converte erros HTTP.
+  // Benefício: evita duplicar código de rede nos métodos de Customer e Checkout.
   private async request<T>(
     caminho: string,
     options: RequestInit = {},
@@ -107,17 +118,15 @@ export class AsaasService {
           ...(options.headers ?? {}),
         },
       });
-
       const texto = await response.text();
-
       let body: unknown = null;
-
       if (texto) {
         try {
           body = JSON.parse(texto);
         } catch {
           body = texto;
         }
+
       }
 
       if (response.status === 401) {
@@ -150,10 +159,13 @@ export class AsaasService {
         }`,
       );
     }
+
   }
 
   // ============================================
+
   // TESTE DE CONEXÃO
+
   // ============================================
 
   async testarConexao() {
@@ -164,7 +176,6 @@ export class AsaasService {
           method: 'GET',
         },
       );
-
     return {
       sucesso: true,
       ambiente: this.ehSandbox() ? 'SANDBOX' : 'PRODUÇÃO',
@@ -174,7 +185,9 @@ export class AsaasService {
   }
 
   // ============================================
+
   // UTILITÁRIOS
+
   // ============================================
 
   private somenteNumeros(
@@ -194,7 +207,6 @@ export class AsaasService {
   private formatarDataHoraAsaas(data: Date): string {
     const pad = (numero: number) =>
       numero.toString().padStart(2, '0');
-
     return (
       `${data.getFullYear()}-` +
       `${pad(data.getMonth() + 1)}-` +
@@ -205,6 +217,8 @@ export class AsaasService {
     );
   }
 
+  // BANCA: Prefere usar o link retornado pela API.
+  // Os endereços alternativos servem apenas como fallback do código atual.
   private montarUrlCheckout(
     checkoutId: string,
     linkRetornado?: string,
@@ -237,9 +251,13 @@ export class AsaasService {
   }
 
   // ============================================
+
   // CONVERTER PERÍODO ROUTE CASH -> ASAAS
+
   // ============================================
 
+  // BANCA: Traduz o período do plano cadastrado no Route Cash para o ciclo
+  // que a API Asaas espera: por exemplo, MENSAL -> MONTHLY.
   private converterPeriodoParaCycle(
     periodo: string,
   ): AsaasSubscriptionCycle {
@@ -248,47 +266,45 @@ export class AsaasService {
       .toUpperCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-
     switch (normalizado) {
       case 'SEMANAL':
       case 'WEEKLY':
         return 'WEEKLY';
-
       case 'QUINZENAL':
       case 'BIWEEKLY':
         return 'BIWEEKLY';
-
       case 'MENSAL':
       case 'MONTHLY':
         return 'MONTHLY';
-
       case 'BIMESTRAL':
       case 'BIMONTHLY':
         return 'BIMONTHLY';
-
       case 'TRIMESTRAL':
       case 'QUARTERLY':
         return 'QUARTERLY';
-
       case 'SEMESTRAL':
       case 'SEMIANNUALLY':
         return 'SEMIANNUALLY';
-
       case 'ANUAL':
       case 'YEARLY':
         return 'YEARLY';
-
       default:
         throw new BadRequestException(
           `Período de cobrança "${periodo}" não suportado pelo Asaas.`,
         );
     }
+
   }
 
   // ============================================
+
   // VALIDAR USUÁRIO PARA O ASAAS
+
   // ============================================
 
+  // BANCA: Valida as informações cadastrais antes de chamar a API externa.
+  // Ex.: CPF/CNPJ, CEP, endereço. Evita enviar uma requisição incompleta.
+  // IMPORTANTE: formato não equivale à validação matemática completa do CPF/CNPJ.
   private validarUsuarioParaAsaas(
     usuario: UsuarioParaAsaas,
   ) {
@@ -301,7 +317,6 @@ export class AsaasService {
     const cpfCnpj = this.somenteNumeros(
       usuario.cpf_cnpj,
     );
-
     if (
       cpfCnpj.length !== 11 &&
       cpfCnpj.length !== 14
@@ -314,11 +329,9 @@ export class AsaasService {
     const celular = this.somenteNumeros(
       usuario.celular,
     );
-
     const cep = this.somenteNumeros(
       usuario.cep,
     );
-
     if (cep.length !== 8) {
       throw new BadRequestException(
         'O usuário precisa informar um CEP válido antes de contratar um plano.',
@@ -357,15 +370,18 @@ export class AsaasService {
   }
 
   // ============================================
+
   // BUSCAR CUSTOMER PELO USUÁRIO
+
   // ============================================
 
+  // BANCA: Busca um Customer já existente usando a referência externa do usuário.
+  // Isso permite recuperar o vínculo sem criar clientes duplicados no Asaas.
   private async buscarCustomerPorUsuario(
     usuarioId: string,
   ): Promise<AsaasCustomer | null> {
     const externalReference =
       encodeURIComponent(usuarioId);
-
     const resposta =
       await this.request<
         AsaasListResponse<AsaasCustomer>
@@ -375,36 +391,35 @@ export class AsaasService {
           method: 'GET',
         },
       );
-
     return resposta.data.length > 0
       ? resposta.data[0]
       : null;
   }
 
   // ============================================
+
   // ATUALIZAR CUSTOMER EXISTENTE
+
   // ============================================
 
+  // BANCA: Mantém os dados cadastrais do Customer sincronizados com o Route Cash.
+  // A externalReference aponta para o UUID do usuário local.
   private async atualizarCustomer(
     customerId: string,
     usuario: UsuarioParaAsaas,
   ): Promise<AsaasCustomer> {
     const dados =
       this.validarUsuarioParaAsaas(usuario);
-
     const payload: Record<string, unknown> = {
       name: usuario.nome,
       cpfCnpj: dados.cpfCnpj,
       email: usuario.email,
-
       postalCode: dados.cep,
       address: dados.logradouro,
       addressNumber: dados.numeroEndereco,
       province: dados.bairro,
-
       externalReference: usuario.id_usuario,
     };
-
     if (dados.celular) {
       payload.mobilePhone = dados.celular;
     }
@@ -423,28 +438,28 @@ export class AsaasService {
   }
 
   // ============================================
+
   // CRIAR CUSTOMER
+
   // ============================================
 
+  // BANCA: Cria o Customer Asaas antes do Checkout, enviando dados
+  // cadastrais e o id_usuario em externalReference para rastreabilidade.
   private async criarCustomer(
     usuario: UsuarioParaAsaas,
   ): Promise<AsaasCustomer> {
     const dados =
       this.validarUsuarioParaAsaas(usuario);
-
     const payload: Record<string, unknown> = {
       name: usuario.nome,
       cpfCnpj: dados.cpfCnpj,
       email: usuario.email,
-
       postalCode: dados.cep,
       address: dados.logradouro,
       addressNumber: dados.numeroEndereco,
       province: dados.bairro,
-
       externalReference: usuario.id_usuario,
     };
-
     if (dados.celular) {
       payload.mobilePhone = dados.celular;
     }
@@ -463,9 +478,14 @@ export class AsaasService {
   }
 
   // ============================================
+
   // OBTER OU CRIAR CUSTOMER
+
   // ============================================
 
+  // BANCA: Evita cadastrar o mesmo cliente a cada nova contratação.
+  // Ordem: (1) Customer já salvo no usuário; (2) busca por externalReference;
+  // (3) cria o Customer, se nenhum foi encontrado, e salva seu ID no Prisma.
   async obterOuCriarCliente(
     usuarioId: string,
   ) {
@@ -475,7 +495,6 @@ export class AsaasService {
           id_usuario: usuarioId,
         },
       });
-
     if (!usuario) {
       throw new NotFoundException(
         'Usuário não encontrado.',
@@ -489,7 +508,9 @@ export class AsaasService {
     this.validarUsuarioParaAsaas(usuario);
 
     // ==========================================
+
     // CUSTOMER JÁ VINCULADO LOCALMENTE
+
     // ==========================================
 
     if (usuario.asaas_customer_id) {
@@ -498,30 +519,28 @@ export class AsaasService {
           usuario.asaas_customer_id,
           usuario,
         );
-
       return {
         customerId: customerAtualizado.id,
         asaas_customer_id:
           customerAtualizado.id,
-
         criado: false,
         recuperado: false,
         reutilizado: true,
-
         mensagem:
           'Customer existente atualizado e reutilizado no Asaas.',
       };
     }
 
     // ==========================================
+
     // VERIFICAR SE JÁ EXISTE NO ASAAS
+
     // ==========================================
 
     const existente =
       await this.buscarCustomerPorUsuario(
         usuarioId,
       );
-
     if (existente) {
       /*
        * Sincroniza os dados atuais do usuário
@@ -532,7 +551,6 @@ export class AsaasService {
           existente.id,
           usuario,
         );
-
       await this.prisma.usuario.update({
         where: {
           id_usuario: usuarioId,
@@ -542,28 +560,26 @@ export class AsaasService {
             customerAtualizado.id,
         },
       });
-
       return {
         customerId: customerAtualizado.id,
         asaas_customer_id:
           customerAtualizado.id,
-
         criado: false,
         recuperado: true,
         reutilizado: false,
-
         mensagem:
           'Customer já existia no Asaas e foi vinculado novamente ao usuário.',
       };
     }
 
     // ==========================================
+
     // CRIAR NOVO CUSTOMER
+
     // ==========================================
 
     const customer =
       await this.criarCustomer(usuario);
-
     if (!customer.id) {
       throw new InternalServerErrorException(
         'O Asaas não retornou o ID do Customer criado.',
@@ -578,18 +594,14 @@ export class AsaasService {
         asaas_customer_id: customer.id,
       },
     });
-
     return {
       customerId: customer.id,
       asaas_customer_id: customer.id,
-
       criado: true,
       recuperado: false,
       reutilizado: false,
-
       mensagem:
         'Customer criado no Asaas e vinculado ao usuário com sucesso.',
-
       customer: {
         id: customer.id,
         nome: customer.name,
@@ -602,9 +614,14 @@ export class AsaasService {
   }
 
   // ============================================
+
   // CRIAR CHECKOUT DE ASSINATURA
+
   // ============================================
 
+  // BANCA: Entrada da contratação recorrente. Recebe IDs locais/externos,
+  // valor do plano e período; monta payload e faz POST /checkouts.
+  // Aqui NÃO se ativa a assinatura: o webhook confirma depois o pagamento.
   async criarCheckoutAssinatura(dados: {
     assinaturaId: string;
     customerId: string;
@@ -644,7 +661,6 @@ export class AsaasService {
       this.converterPeriodoParaCycle(
         dados.periodoCobranca,
       );
-
     /*
      * Deixamos a primeira cobrança alguns minutos
      * à frente para evitar problemas de horário
@@ -653,36 +669,32 @@ export class AsaasService {
     const primeiraCobranca = new Date(
       Date.now() + 5 * 60 * 1000,
     );
-
     /*
      * O Checkout limita o tamanho de alguns campos.
      */
     const nomeItem =
       dados.nomePlano.trim().slice(0, 30);
-
     const descricaoItem = (
       dados.beneficios?.trim() ||
       `Assinatura ${dados.nomePlano} - Route Cash`
     ).slice(0, 150);
-
+    // BANCA: O payload identifica o modo cartão e cobrança recorrente.
+    // externalReference aponta para a assinatura LOCAL (UUID do Route Cash),
+    // ao passo que customer referencia o cliente registrado no Asaas.
     const payload = {
       billingTypes: ['CREDIT_CARD'],
       chargeTypes: ['RECURRENT'],
-
       minutesToExpire: 60,
-
       /*
        * Relaciona o Checkout à assinatura
        * existente no banco do Route Cash.
        */
       externalReference:
         dados.assinaturaId,
-
       /*
        * Customer previamente criado/atualizado.
        */
       customer: dados.customerId,
-
       callback: {
         successUrl:
           this.checkoutSuccessUrl,
@@ -691,7 +703,6 @@ export class AsaasService {
         expiredUrl:
           this.checkoutExpiredUrl,
       },
-
       items: [
         {
           name: nomeItem,
@@ -700,7 +711,6 @@ export class AsaasService {
           value: dados.valor,
         },
       ],
-
       subscription: {
         cycle,
         nextDueDate:
@@ -709,7 +719,8 @@ export class AsaasService {
           ),
       },
     };
-
+    // BANCA: POST /checkouts envia a configuração à API Asaas.
+    // O retorno fornece ID do checkout e, quando disponível, link público.
     const checkout =
       await this.request<AsaasCheckoutComLink>(
         '/checkouts',
@@ -718,7 +729,6 @@ export class AsaasService {
           body: JSON.stringify(payload),
         },
       );
-
     if (!checkout.id) {
       throw new InternalServerErrorException(
         'O Asaas não retornou o ID do Checkout.',
@@ -741,16 +751,15 @@ export class AsaasService {
           : 'PRODUÇÃO',
       },
     );
-
     const checkoutUrl =
       this.montarUrlCheckout(
         checkout.id,
         checkout.link,
       );
-
     return {
       id: checkout.id,
       url: checkoutUrl,
     };
   }
+
 }

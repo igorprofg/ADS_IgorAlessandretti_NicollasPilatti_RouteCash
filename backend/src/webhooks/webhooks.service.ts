@@ -27,6 +27,9 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
   private executandoLote = false;
 
+  // BANCA 01 — PROCESSAMENTO AUTOMÁTICO:
+  // A cada 5 segundos, o serviço consulta eventos persistidos no PostgreSQL.
+  // Isso permite retomar eventos mesmo depois de reiniciar o NestJS.
   // Polling em banco: sobrevive a reinicializações, sem depender da memória.
   onModuleInit(): void {
     this.pollingTimer = setInterval(() => { void this.processarLote(); }, 5000);
@@ -55,6 +58,10 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   // VALIDAÇÃO DO TOKEN
   // ==========================================
 
+  // BANCA 02 — SEGURANÇA DO WEBHOOK:
+  // Confere se a requisição realmente possui o token configurado para o Asaas.
+  // timingSafeEqual compara bytes sem expor diferenças por tempo de execução.
+  // Token ausente ou incorreto resulta em HTTP 401; não processamos o evento.
   private validarToken(
     tokenRecebido: string | undefined,
   ): void {
@@ -95,6 +102,9 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   // VALIDAÇÃO DO PAYLOAD
   // ==========================================
 
+  // BANCA 03 — VALIDAÇÃO DE ENTRADA:
+  // Antes de acessar o banco, verifica a estrutura mínima do evento (id e tipo).
+  // O id do evento será usado para identificar tentativas repetidas.
   private validarPayload(
     payload: unknown,
   ): AsaasWebhookPayload {
@@ -240,6 +250,10 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   // CHECKOUT_PAID
   // ==========================================
 
+  // BANCA 04 — ATIVAÇÃO APÓS PAGAMENTO:
+  // CHECKOUT_PAID localiza a assinatura pelo ID de checkout do Asaas.
+  // Só uma assinatura ASAAS ainda PENDENTE pode ser ativada. A vigência é
+  // calculada a partir do plano, e updateMany faz a transição condicional.
   private async processarCheckoutPaid(
     tx: Prisma.TransactionClient,
     payload: AsaasWebhookPayload,
@@ -352,6 +366,10 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
 // SUBSCRIPTION_CREATED
 // ==========================================
 
+// BANCA 05 — VÍNCULO DA RECORRÊNCIA:
+// SUBSCRIPTION_CREATED conecta o sub_... do Asaas ao registro local.
+// O código tenta localizar por subscription, checkout e referência externa,
+// verificando também o Customer para não vincular assinaturas de outro usuário.
 private async processarSubscriptionCreated(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -583,6 +601,10 @@ private async processarSubscriptionCreated(
 // PAYMENT_CREATED
 // ==========================================
 
+// BANCA 06 — REGISTRO DA COBRANÇA:
+// PAYMENT_CREATED registra a cobrança como PENDENTE vinculada à assinatura.
+// A verificação de asaas_payment_id e o upsert evitam cadastro repetido.
+// Se chegar antes do vínculo SUBSCRIPTION_CREATED, o checkout ajuda a conciliá-la.
 private async processarPaymentCreated(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -850,6 +872,10 @@ private async processarPaymentCreated(
 // RENOVAÇÃO E REATIVAÇÃO DA ASSINATURA
 // ==========================================
 
+// BANCA 07 — RENOVAÇÃO DO PERÍODO:
+// Calcula a nova data a partir do vencimento da cobrança confirmada e do ciclo
+// do plano. Uma cobrança de ciclo já contemplado não renova novamente.
+// O updateMany condicional ajuda a evitar prorrogação concorrente/duplicada.
 private async renovarAssinatura(
   tx: Prisma.TransactionClient,
   assinaturaId: string,
@@ -971,6 +997,10 @@ private async renovarAssinatura(
 // PAYMENT_CONFIRMED
 // ==========================================
 
+// BANCA 08 — PAGAMENTO CONFIRMADO:
+// Confere se payment, subscription e Customer pertencem aos mesmos registros.
+// Se o pagamento já estiver PAGO, retorna sem repetir os efeitos.
+// Caso contrário, registra PAGO e chama renovarAssinatura na mesma transação.
 private async processarPaymentConfirmed(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -1182,6 +1212,10 @@ private async processarPaymentConfirmed(
 // PAYMENT_OVERDUE
 // ==========================================
 
+// BANCA 09 — ATRASO NO PAGAMENTO:
+// PAYMENT_OVERDUE marca cobrança VENCIDA quando a data já passou.
+// A assinatura só é SUSPENSA se o período de acesso também terminou;
+// uma cobrança atrasada não cancela automaticamente dias ainda válidos.
 private async processarPaymentOverdue(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -1375,6 +1409,10 @@ private async processarPaymentOverdue(
 // SUBSCRIPTION_DELETED
 // ==========================================
 
+// BANCA 10 — CANCELAMENTO DA RECORRÊNCIA:
+// SUBSCRIPTION_DELETED valida os vínculos com Asaas e Customer e atualiza
+// a situação local para CANCELADA com data de cancelamento.
+// Foi o fluxo testado com ngrok HTTP 200, Prisma e bloqueio de lançamentos.
 private async processarSubscriptionDeleted(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -1501,6 +1539,9 @@ private async processarSubscriptionDeleted(
 // PAYMENT_DELETED
 // ==========================================
 
+// BANCA 11 — EXCLUSÃO DE COBRANÇA:
+// PAYMENT_DELETED pode cancelar uma cobrança PENDENTE ou VENCIDA.
+// Nunca transforma um pagamento já PAGO em CANCELADO.
 private async processarPaymentDeleted(
   tx: Prisma.TransactionClient,
   payload: AsaasWebhookPayload,
@@ -1679,6 +1720,10 @@ private async processarPaymentDeleted(
   // de uma mesma cobrança são processadas na mesma transação Prisma.
   // Não relacionar uma cobrança a uma assinatura por simples coincidência
   // de usuário/valor: a identificação usa IDs do Asaas e checkout.
+  // BANCA 12 — ROTEAMENTO DOS EVENTOS:
+  // O switch encaminha cada tipo do Asaas para sua regra de negócio.
+  // PAYMENT_CONFIRMED pode chegar antes de PAYMENT_CREATED: nesse caso,
+  // o serviço tenta registrar a cobrança antes de confirmar, validando IDs.
   private async processarEvento(
     tx: Prisma.TransactionClient,
     payload: AsaasWebhookPayload,
@@ -1757,6 +1802,9 @@ private async processarPaymentDeleted(
   // Não usar 200 se a persistência falhar.
 
   /** Guarda apenas os campos necessários; dados de cartão/token NÃO são armazenados. */
+  // BANCA 13 — PROTEÇÃO DE DADOS:
+  // Salva somente os campos necessários para reprocessar eventos.
+  // Não armazena dados de cartão nem tokens recebidos no payload completo.
   private payloadMinimo(payload: AsaasWebhookPayload): Prisma.InputJsonObject {
     const campos = (valor: unknown, permitidos: string[]): Prisma.InputJsonObject | undefined => {
       if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return undefined;
@@ -1786,6 +1834,10 @@ private async processarPaymentDeleted(
     };
   }
 
+  // BANCA 14 — INBOX DURÁVEL E IDEMPOTÊNCIA:
+  // Primeiro autentica e persiste o webhook no PostgreSQL; só então responde.
+  // O ID único do evento impede armazenar duas cópias do mesmo webhook.
+  // HTTP 200 indica entrega armazenada, NÃO processamento financeiro concluído.
   async receberEventoAsaas(
     tokenRecebido: string | undefined,
     payloadRecebido: unknown,
@@ -1827,6 +1879,9 @@ private async processarPaymentDeleted(
     };
   }
 
+  // BANCA 15 — FILA PERSISTENTE:
+  // Busca eventos PENDENTE, ou PROCESSANDO cujo bloqueio expirou,
+  // em pequenos lotes para tentar/repetir processamento sem perder eventos.
   private async processarLote(): Promise<void> {
     if (this.executandoLote) return;
     this.executandoLote = true;
@@ -1853,6 +1908,10 @@ private async processarPaymentDeleted(
     }
   }
 
+  // BANCA 16 — TRANSAÇÃO, REPROCESSAMENTO E RECONCILIAÇÃO:
+  // Reserva o evento atomicamente; executa regra financeira e marca PROCESSADO
+  // numa única transação Prisma. Falhas recuperáveis voltam a PENDENTE;
+  // inconsistências de vínculo seguem para RECONCILIACAO, sem ativar outro usuário.
   private async processarArmazenado(idEvento: string): Promise<void> {
     const agora = new Date();
     const bloqueadoAte = new Date(agora.getTime() + 2 * 60 * 1000);
