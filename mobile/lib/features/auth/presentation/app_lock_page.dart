@@ -1,8 +1,16 @@
+// BANCA 01 — Flutter Material fornece os componentes visuais da tela de bloqueio.
+// Este arquivo implementa o BLOQUEIO LOCAL do aplicativo (PIN/biometria).
+// Ele NÃO é a implementação do bloqueio por assinatura vencida.
 import 'package:flutter/material.dart';
+// BANCA 02 — Serviços do Flutter usados para limitar a entrada do PIN a dígitos.
 import 'package:flutter/services.dart';
 
+// BANCA 03 — Gerenciamento da base local; utilizado ao sair da conta para liberar o usuário atual.
 import '../../../core/database/app_database.dart';
+// BANCA 04 — Serviço que contém as regras de PIN e autenticação biométrica.
+// Para explicar COMO o PIN é verificado ou guardado, abrir app_lock_service.dart.
 import '../../../core/security/app_lock_service.dart';
+// BANCA 05 — Armazenamento seguro; aqui é usado para limpar a sessão no logout.
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -10,6 +18,7 @@ import '../../home/presentation/home_page.dart';
 
 import 'login_page.dart';
 
+// BANCA 06 — Tela com estado porque precisa atualizar carregamentos, erro, PIN e biometria.
 class AppLockPage extends StatefulWidget {
   const AppLockPage({super.key});
 
@@ -18,23 +27,32 @@ class AppLockPage extends StatefulWidget {
 }
 
 class _AppLockPageState extends State<AppLockPage> {
+  // BANCA 07 — Controla o texto digitado no campo de PIN.
   final _pinController = TextEditingController();
 
+  // BANCA 08 — Delegamos a autenticação ao serviço, separando interface e regra de segurança.
   final _service = AppLockService();
 
+  // BANCA 09 — Preferência do usuário: biometria ativada ou não.
   bool _biometriaAtivada = false;
 
+  // BANCA 10 — Confirma se o aparelho pode usar biometria neste momento.
   bool _biometriaDisponivel = false;
 
+  // BANCA 11 — Evita pedidos biométricos simultâneos e atualiza o botão.
   bool _autenticando = false;
 
+  // BANCA 12 — Indica que o PIN está sendo validado e evita envios repetidos.
   bool _verificandoPin = false;
 
+  // BANCA 13 — Oculta os dígitos do PIN por padrão; o ícone alterna sua visibilidade.
   bool _ocultarPin = true;
 
+  // BANCA 14 — Mensagem de erro apresentada na tela, sem alterar a sessão do usuário.
   String? _erro;
 
   @override
+  // BANCA 15 — Inicialização da tela; consulta biometria após o primeiro frame.
   void initState() {
     super.initState();
 
@@ -44,12 +62,15 @@ class _AppLockPageState extends State<AppLockPage> {
   }
 
   @override
+  // BANCA 16 — Libera o controlador do PIN quando a tela sai de uso.
   void dispose() {
     _pinController.dispose();
 
     super.dispose();
   }
 
+  // BANCA 17 — Verifica se biometria foi habilitada e se está disponível.
+  // Caso esteja, tenta abrir a autenticação biométrica automaticamente.
   Future<void> _inicializar() async {
     try {
       final ativada = await _service.isBiometricEnabled();
@@ -76,6 +97,8 @@ class _AppLockPageState extends State<AppLockPage> {
     } catch (_) {}
   }
 
+  // BANCA 18 — Solicita a verificação biométrica pelo serviço de segurança.
+  // Só navega para a Home quando o resultado da autenticação é positivo.
   Future<void> _autenticarBiometria() async {
     if (_autenticando) {
       return;
@@ -87,6 +110,7 @@ class _AppLockPageState extends State<AppLockPage> {
     });
 
     try {
+      // A validação propriamente dita é delegada ao AppLockService.
       final ok = await _service.authenticateWithBiometrics();
 
       if (ok && mounted) {
@@ -101,6 +125,8 @@ class _AppLockPageState extends State<AppLockPage> {
     }
   }
 
+  // BANCA 19 — Lê e valida o PIN: neste ponto exige ao menos 4 caracteres.
+  // A verificação real do segredo é feita por AppLockService.verifyPin().
   Future<void> _verificarPin() async {
     final pin = _pinController.text;
 
@@ -118,6 +144,7 @@ class _AppLockPageState extends State<AppLockPage> {
     });
 
     try {
+      // O retorno é booleano; a tela NÃO compara diretamente o PIN armazenado.
       final valido = await _service.verifyPin(pin);
 
       if (!mounted) {
@@ -152,6 +179,8 @@ class _AppLockPageState extends State<AppLockPage> {
     }
   }
 
+  // BANCA 20 — Em caso de PIN ou biometria válida, substitui a tela pela Home.
+  // Não há consulta à assinatura financeira neste método.
   void _desbloquear() {
     Navigator.pushReplacement(
       context,
@@ -159,6 +188,8 @@ class _AppLockPageState extends State<AppLockPage> {
     );
   }
 
+  // BANCA 21 — Logout explícito com confirmação; diferente de apenas bloquear a tela.
+  // A mensagem informa que o novo login precisará de conexão com a internet.
   Future<void> _sairDaConta() async {
     final confirmar = await showDialog<bool>(
       context: context,
@@ -191,14 +222,17 @@ class _AppLockPageState extends State<AppLockPage> {
       return;
     }
 
+    // Libera a associação da base local ao usuário atual.
     await AppDatabase.instance.releaseUser();
 
+    // Limpa dados da sessão armazenados pelo SecureStorage.
     await SecureStorage.clearSession();
 
     if (!mounted) {
       return;
     }
 
+    // Remove as rotas anteriores para impedir retorno à Home pelo botão Voltar.
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const LoginPage()),
@@ -207,9 +241,11 @@ class _AppLockPageState extends State<AppLockPage> {
   }
 
   @override
+  // BANCA 22 — Monta a interface: cartão, PIN, biometria, mensagens e logout.
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    // BANCA 23 — Impede voltar diretamente pelo navegador de rotas (canPop: false).
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -267,6 +303,8 @@ class _AppLockPageState extends State<AppLockPage> {
 
                           const SizedBox(height: 28),
 
+                          // BANCA 24 — Campo numérico com PIN oculto, até 6 dígitos.
+                          // FilteringTextInputFormatter.digitsOnly bloqueia caracteres não numéricos.
                           TextField(
                             controller: _pinController,
                             obscureText: _ocultarPin,
@@ -301,6 +339,7 @@ class _AppLockPageState extends State<AppLockPage> {
                             },
                           ),
 
+                          // BANCA 25 — Renderiza a mensagem somente quando há erro.
                           if (_erro != null) ...[
                             const SizedBox(height: 8),
                             Text(
@@ -332,6 +371,7 @@ class _AppLockPageState extends State<AppLockPage> {
                             ),
                           ),
 
+                          // BANCA 26 — Botão de biometria só aparece se ativada e disponível.
                           if (_biometriaAtivada && _biometriaDisponivel) ...[
                             const SizedBox(height: 12),
                             OutlinedButton.icon(

@@ -1,11 +1,18 @@
+// BANCA 01 — UUID v4: cada nova jornada recebe um identificador único
+// no próprio celular, mesmo que o dispositivo esteja sem internet.
 import 'package:uuid/uuid.dart';
 
+// BANCA 02 — SQLite: acesso ao banco local e nomes das tabelas.
+// Esse armazenamento é parte da arquitetura local-first.
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_tables.dart';
+// BANCA 03 — Sincronização: o repositório local salva os registros
+// e a outbox; o SyncManager tenta enviá-los ao backend.
 import '../../sync/data/sync_local_repository.dart';
 import '../../sync/services/sync_manager.dart';
 import 'journey.dart';
 
+// Opção de veículo mostrada ao motorista ao iniciar/editar jornadas.
 class JourneyVehicleOption {
   final String idVeiculo;
   final String marca;
@@ -24,6 +31,7 @@ class JourneyVehicleOption {
   }
 }
 
+// Retorno do salvamento: jornada atualizada + indicador de pendência.
 class JourneySaveResult {
   final Journey journey;
   final bool pending;
@@ -31,6 +39,8 @@ class JourneySaveResult {
   const JourneySaveResult({required this.journey, required this.pending});
 }
 
+// BANCA 04 — Repositório: centraliza consultas, validações e gravações
+// de jornadas. A tela chama estes métodos, sem manipular o SQLite.
 class JourneyRepository {
   final SyncLocalRepository _localRepository;
   final SyncManager _syncManager;
@@ -41,6 +51,8 @@ class JourneyRepository {
   }) : _localRepository = localRepository,
        _syncManager = syncManager;
 
+  // BANCA 05 — Lista jornadas salvas no SQLite (mais recentes primeiro).
+  // LEFT JOIN adiciona marca/modelo do veículo vindos do cache local.
   Future<List<Journey>> findAll() async {
     final db = await AppDatabase.instance.database;
 
@@ -64,6 +76,8 @@ class JourneyRepository {
     return rows.map(_journeyFromRow).toList();
   }
 
+  // BANCA 06 — Uma jornada em andamento tem fim = NULL.
+  // Essa consulta permite impedir duas jornadas simultâneas.
   Future<Journey?> findInProgress() async {
     final db = await AppDatabase.instance.database;
 
@@ -93,6 +107,8 @@ class JourneyRepository {
     return _journeyFromRow(rows.first);
   }
 
+  // Busca uma jornada específica pelo UUID. O '?' é parâmetro SQL,
+  // evitando concatenar diretamente o ID na consulta.
   Future<Journey?> findOne(String idJornada) async {
     final db = await AppDatabase.instance.database;
 
@@ -124,6 +140,8 @@ class JourneyRepository {
     return _journeyFromRow(rows.first);
   }
 
+  // BANCA 07 — Busca veículos ativos no cache SQLite.
+  // Antes disso, tenta sincronizar para atualizar o cache, se possível.
   Future<List<JourneyVehicleOption>> loadVehicles() async {
     await trySync();
 
@@ -149,6 +167,8 @@ class JourneyRepository {
         .toList();
   }
 
+  // BANCA 08 — Início da jornada: valida se já existe uma aberta,
+  // cria UUID e registra DateTime.now(), deixando fim = null.
   Future<JourneySaveResult> start({required String idVeiculo}) async {
     final current = await findInProgress();
 
@@ -170,6 +190,8 @@ class JourneyRepository {
     );
   }
 
+  // BANCA 09 — Finalização: recebe horário de fim (ou usa agora)
+  // e garante que o horário final seja posterior ao inicial.
   Future<JourneySaveResult> finish({
     required Journey journey,
     DateTime? fim,
@@ -191,6 +213,8 @@ class JourneyRepository {
     );
   }
 
+  // BANCA 10 — Cadastro manual: valida ordem cronológica e proíbe
+  // horários futuros antes de criar uma nova jornada.
   Future<JourneySaveResult> saveManual({
     required String idVeiculo,
     required DateTime inicio,
@@ -215,6 +239,7 @@ class JourneyRepository {
     );
   }
 
+  // Edição de jornada: mantém o mesmo UUID e verifica horários.
   Future<JourneySaveResult> update({
     required String idJornada,
     required String idVeiculo,
@@ -241,6 +266,7 @@ class JourneyRepository {
     );
   }
 
+  // Atualiza apenas a quilometragem, reutilizando update().
   Future<JourneySaveResult> updateMileage({
     required Journey journey,
     required double? kmRodados,
@@ -254,10 +280,13 @@ class JourneyRepository {
     );
   }
 
+  // Remove o valor de km sem excluir a jornada.
   Future<JourneySaveResult> removeMileage({required Journey journey}) {
     return updateMileage(journey: journey, kmRodados: null);
   }
 
+  // BANCA 11 — Exclusão local-first: remove da base do aparelho,
+  // registra uma operação DELETE na outbox e tenta sincronizar.
   Future<bool> delete(String idJornada) async {
     await _localRepository.deleteJornada(idJornada);
 
@@ -274,10 +303,13 @@ class JourneyRepository {
     );
   }
 
+  // IDs de jornadas que ainda possuem operações na outbox.
   Future<Set<String>> pendingIds() {
     return _localRepository.pendingRecordIds(entidade: 'jornada');
   }
 
+  // BANCA 12 — Tentativa de sincronização: se não houver backend,
+  // a falha é tolerada e os dados permanecem no SQLite/outbox.
   Future<void> trySync() async {
     try {
       await _syncManager.syncNow();
@@ -287,6 +319,8 @@ class JourneyRepository {
     }
   }
 
+  // BANCA 13 — Fluxo central de salvamento de início, fim e edição:
+  // valida, persiste localmente, enfileira e tenta sincronizar.
   Future<JourneySaveResult> _save({
     required String idJornada,
     required String idVeiculo,
@@ -295,6 +329,8 @@ class JourneyRepository {
     required double? kmRodados,
     required bool validateOverlap,
   }) async {
+    // Quilometragem opcional: positiva, até 999999,99 e no máximo
+    // duas casas decimais (conforme as regras deste repositório).
     if (kmRodados != null) {
       if (kmRodados <= 0) {
         throw Exception('A quilometragem deve ser maior que zero.');
@@ -311,12 +347,15 @@ class JourneyRepository {
       }
     }
 
+    // Impede conflitos com outras jornadas já salvas localmente.
     if (validateOverlap) {
       await _validateOverlap(idJornada: idJornada, inicio: inicio, fim: fim);
     }
 
     final now = DateTime.now().toUtc();
 
+    // Payload serializável: datas convertidas para UTC/ISO 8601
+    // para armazenamento e sincronização consistentes.
     final payload = <String, dynamic>{
       'id_jornada': idJornada,
       'id_veiculo': idVeiculo,
@@ -326,8 +365,10 @@ class JourneyRepository {
       'atualizado_em': now.toIso8601String(),
     };
 
+    // 1) Grava ou atualiza imediatamente a jornada no SQLite.
     await _localRepository.upsertJornada(payload);
 
+    // 2) Adiciona UPSERT à outbox para enviar ao servidor.
     await _localRepository.enqueueUpsert(
       entidade: 'jornada',
       registroId: idJornada,
@@ -335,6 +376,7 @@ class JourneyRepository {
       atualizadoEm: now,
     );
 
+    // 3) Tenta enviar imediatamente; se não conseguir, fica pendente.
     await trySync();
 
     final journey = await findOne(idJornada);
@@ -351,6 +393,8 @@ class JourneyRepository {
     return JourneySaveResult(journey: journey, pending: pending);
   }
 
+  // BANCA 14 — Detecta períodos sobrepostos entre jornadas locais.
+  // A jornada em edição (mesmo UUID) é ignorada na comparação.
   Future<void> _validateOverlap({
     required String idJornada,
     required DateTime inicio,
@@ -365,6 +409,8 @@ class JourneyRepository {
 
       final otherEnd = other.fim;
 
+      // Intervalos sobrepostos: início de cada um anterior ao fim do outro.
+      // Fim nulo significa jornada ainda aberta.
       final overlaps =
           (fim == null || other.inicio.isBefore(fim)) &&
           (otherEnd == null || otherEnd.isAfter(inicio));
@@ -381,6 +427,9 @@ class JourneyRepository {
     }
   }
 
+  // BANCA 15 — Converte uma linha do SQLite em objeto Journey.
+  // AQUI é calculada a duração em minutos das jornadas concluídas:
+  // fim.difference(inicio).inMinutes. A tela apenas formata o resultado.
   Journey _journeyFromRow(Map<String, Object?> row) {
     final inicio = DateTime.parse(row['inicio'].toString()).toLocal();
 

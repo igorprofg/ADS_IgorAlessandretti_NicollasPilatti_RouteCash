@@ -6,6 +6,7 @@ import '../data/expense.dart';
 import '../data/expense_repository.dart';
 import '../providers/expense_providers.dart';
 
+// BANCA 01 — Formulário Flutter para criar ou editar despesas. A interface não calcula o lucro: ela registra valores para os indicadores.
 class ExpenseFormPage extends ConsumerStatefulWidget {
   final Expense? expense;
 
@@ -38,6 +39,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
   bool get _editando => widget.expense != null;
 
   @override
+  // BANCA 02 — Ao editar, carrega a despesa existente; ao criar, mantém campos iniciais.
   void initState() {
     super.initState();
 
@@ -64,6 +66,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
     super.dispose();
   }
 
+  // BANCA 03 — Obtém veículos e categorias do repositório, inclusive referências disponíveis no cache local.
   Future<void> _carregarDados() async {
     try {
       final repository = ref.read(expenseRepositoryProvider);
@@ -146,6 +149,7 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
     return '$dia/$mes/${data.year}';
   }
 
+  // BANCA 04 — Valida os campos antes de persistir o lançamento; valor precisa ser positivo.
   Future<void> _salvar() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -184,9 +188,12 @@ class _ExpenseFormPageState extends ConsumerState<ExpenseFormPage> {
     try {
       final repository = ref.read(expenseRepositoryProvider);
 
+      // BANCA 06 — Novas despesas recebem UUID v4; na edição, o ID original é preservado.
       final idDespesa = _editando
           ? widget.expense!.idDespesa
           : const Uuid().v4();
+
+      // BANCA 07 — A gravação pode ficar pendente: o app funciona no modelo local-first.
 
       final pending = await repository.save(
         idDespesa: idDespesa,

@@ -7,6 +7,9 @@ import '../../../core/database/database_tables.dart';
 import 'sync_outbox_item.dart';
 import 'sync_snapshot.dart';
 
+// BANCA 01 — Repositório local da sincronização. Centraliza o acesso ao SQLite,
+// a fila de operações pendentes (outbox) e a aplicação do snapshot do servidor.
+// Não faz requisições HTTP: isso fica a cargo do SyncManager e seus serviços.
 class SyncLocalRepository {
   final AppDatabase _appDatabase;
 
@@ -19,6 +22,8 @@ class SyncLocalRepository {
   // OUTBOX
   // ------------------------------------------------------------
 
+  // BANCA 02 — Registra um 'upsert' (criar ou atualizar) na outbox.
+  // O payload é serializado como JSON para envio em uma sincronização futura.
   Future<void> enqueueUpsert({
     required String entidade,
     required String registroId,
@@ -34,6 +39,8 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 03 — Registra a exclusão lógica de sincronização na outbox.
+  // A operação é 'delete' e não precisa enviar o payload completo.
   Future<void> enqueueDelete({
     required String entidade,
     required String registroId,
@@ -48,6 +55,9 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 04 — Mantém uma operação por combinação entidade + registroId.
+  // Se ela já existir, substitui a operação e reinicia o estado para 'pendente'.
+  // A transação evita atualização parcial da entrada da outbox.
   Future<void> _upsertOutbox({
     required String entidade,
     required String registroId,
@@ -91,6 +101,8 @@ class SyncLocalRepository {
     });
   }
 
+  // BANCA 05 — Busca até 200 operações pendentes, das mais antigas às novas.
+  // O gerenciador de sincronização pode enviá-las em lotes.
   Future<List<SyncOutboxItem>> findPending({int limit = 200}) async {
     final db = await _db;
 
@@ -105,6 +117,8 @@ class SyncLocalRepository {
     return rows.map(SyncOutboxItem.fromMap).toList();
   }
 
+  // BANCA 06 — Busca entradas sinalizadas como 'atencao', que precisam
+  // de resolução antes de serem reenviadas.
   Future<List<SyncOutboxItem>> findNeedsAttention() async {
     final db = await _db;
 
@@ -118,6 +132,9 @@ class SyncLocalRepository {
     return rows.map(SyncOutboxItem.fromMap).toList();
   }
 
+  // BANCA 07 — Indica se há ALGUMA entrada na outbox para o registro.
+  // Atenção: neste método, não há filtro por estado='pendente';
+  // ele também retorna true se a entrada estiver em 'atencao'.
   Future<bool> hasPending({
     required String entidade,
     required String registroId,
@@ -135,6 +152,8 @@ class SyncLocalRepository {
     return result.isNotEmpty;
   }
 
+  // BANCA 08 — Lista os IDs que ainda possuem operações na outbox,
+  // incluindo entradas em atenção. Usado para proteger alterações locais.
   Future<Set<String>> pendingRecordIds({String? entidade}) async {
     final db = await _db;
 
@@ -148,6 +167,8 @@ class SyncLocalRepository {
     return rows.map((row) => row['registro_id'].toString()).toSet();
   }
 
+  // BANCA 09 — Remove da outbox uma operação já resolvida/concluída
+  // pelo fluxo de sincronização. Não apaga o registro de negócio.
   Future<void> removeOutbox({
     required String entidade,
     required String registroId,
@@ -161,6 +182,8 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 10 — Marca falha que exige atenção e guarda código + motivo.
+  // Útil para entender por que uma operação não foi aplicada no servidor.
   Future<void> markNeedsAttention({
     required String entidade,
     required String registroId,
@@ -177,6 +200,8 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 11 — Recoloca uma entrada em 'pendente', limpando o erro
+  // e zerando o contador de tentativas para permitir novo envio.
   Future<void> markPendingAgain({
     required String entidade,
     required String registroId,
@@ -197,6 +222,8 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 12 — Incrementa o número de tentativas e registra uma falha interna.
+  // O UPDATE SQL faz o incremento diretamente no SQLite.
   Future<void> incrementAttempts({
     required String entidade,
     required String registroId,
@@ -217,6 +244,9 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 13 — Reavalia operações em 'atencao' por dependência ausente.
+  // Após receber o snapshot, verifica no cache se o veículo, plataforma
+  // ou categoria agora existe. Se estiver resolvida, devolve à fila pendente.
   Future<int> requeueResolvedDependencyAttention() async {
     final db = await _db;
 
@@ -383,6 +413,8 @@ class SyncLocalRepository {
     });
   }
 
+  // BANCA 14 — Conta todas as entradas da outbox, não só as pendentes.
+  // Serve para acompanhamento e diagnóstico local.
   Future<int> countOutbox() async {
     final db = await _db;
 
@@ -398,6 +430,8 @@ class SyncLocalRepository {
   // LOCAL BUSINESS DATA
   // ------------------------------------------------------------
 
+  // BANCA 15 — Atualiza o cache local de veículos.
+  // O 'replace' mantém a versão mais recente com o mesmo identificador.
   Future<void> _upsertVeiculoCacheTxn(
     DatabaseExecutor db,
     Map<String, dynamic> payload,
@@ -413,6 +447,7 @@ class SyncLocalRepository {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  // BANCA 16 — Mantém o cache de plataformas para consultas offline.
   Future<void> _upsertPlataformaCacheTxn(
     DatabaseExecutor db,
     Map<String, dynamic> payload,
@@ -430,12 +465,15 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 17 — Persiste ou atualiza um ganho na tabela local do SQLite.
   Future<void> upsertGanho(Map<String, dynamic> payload) async {
     final db = await _db;
 
     await _upsertGanhoTxn(db, payload);
   }
 
+  // BANCA 18 — Remove um ganho do SQLite. O registro da operação
+  // de exclusão na outbox é responsabilidade da camada chamadora.
   Future<void> deleteGanho(String idGanho) async {
     final db = await _db;
 
@@ -446,12 +484,14 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 19 — Persiste ou atualiza uma despesa local.
   Future<void> upsertDespesa(Map<String, dynamic> payload) async {
     final db = await _db;
 
     await _upsertDespesaTxn(db, payload);
   }
 
+  // BANCA 20 — Remove uma despesa do banco local.
   Future<void> deleteDespesa(String idDespesa) async {
     final db = await _db;
 
@@ -462,12 +502,15 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 21 — Persiste ou atualiza uma jornada, inclusive offline.
   Future<void> upsertJornada(Map<String, dynamic> payload) async {
     final db = await _db;
 
     await _upsertJornadaTxn(db, payload);
   }
 
+  // BANCA 22 — Remove uma jornada do SQLite; a exclusão remota
+  // depende de sua correspondente operação na outbox.
   Future<void> deleteJornada(String idJornada) async {
     final db = await _db;
 
@@ -478,12 +521,14 @@ class SyncLocalRepository {
     );
   }
 
+  // BANCA 23 — Atualiza o cache local de veículos.
   Future<void> upsertVeiculo(Map<String, dynamic> payload) async {
     final db = await _db;
 
     await _upsertVeiculoCacheTxn(db, payload);
   }
 
+  // BANCA 24 — Atualiza o cache local de plataformas.
   Future<void> upsertPlataforma(Map<String, dynamic> payload) async {
     final db = await _db;
 
@@ -494,6 +539,10 @@ class SyncLocalRepository {
   // SNAPSHOT / RECONCILIATION
   // ------------------------------------------------------------
 
+  // BANCA 25 — Reconciliação: compara o snapshot confirmado do servidor
+  // com os dados no SQLite. Protege registros que ainda estão na outbox
+  // para não sobrescrever alterações locais não sincronizadas.
+  // Executa as etapas em uma transação, evitando estado parcialmente atualizado.
   Future<void> reconcileSnapshot(SyncSnapshot snapshot) async {
     final pendingVehicles = await pendingRecordIds(entidade: 'veiculo');
 
@@ -537,6 +586,9 @@ class SyncLocalRepository {
     });
   }
 
+  // BANCA 26 — Atualiza os veículos a partir do servidor, mas preserva
+  // IDs protegidos pela outbox e remove cache antigo sem pendência.
+  // Também evita exibir dois veículos principais na reconciliação.
   Future<void> _reconcileVehicles(
     DatabaseExecutor txn,
     List<Map<String, dynamic>> serverItems,
@@ -602,6 +654,7 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 27 — Mesma lógica de reconciliação para as plataformas.
   Future<void> _reconcilePlatforms(
     DatabaseExecutor txn,
     List<Map<String, dynamic>> serverItems,
@@ -639,6 +692,8 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 28 — As categorias são tratadas como cache substituível: a lista
+  // local é apagada e recriada usando o snapshot recebido.
   Future<void> _replaceCategories(
     DatabaseExecutor txn,
     SyncSnapshot snapshot,
@@ -658,6 +713,8 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 29 — Método auxiliar que substitui integralmente os caches.
+  // Ele existe no arquivo, mas NÃO é chamado por reconcileSnapshot() aqui.
   Future<void> _replaceCaches(
     DatabaseExecutor txn,
     SyncSnapshot snapshot,
@@ -707,6 +764,9 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 30 — Replica ganhos confirmados do servidor, exceto os que
+  // possuem alteração local pendente; remove versões locais ausentes no snapshot
+  // apenas quando não há operação correspondente na outbox.
   Future<void> _reconcileGains(
     DatabaseExecutor txn,
     List<Map<String, dynamic>> serverItems,
@@ -748,6 +808,7 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 31 — Reconciliação das despesas com proteção de pendências.
   Future<void> _reconcileExpenses(
     DatabaseExecutor txn,
     List<Map<String, dynamic>> serverItems,
@@ -789,6 +850,7 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 32 — Reconciliação das jornadas com proteção de pendências.
   Future<void> _reconcileJourneys(
     DatabaseExecutor txn,
     List<Map<String, dynamic>> serverItems,
@@ -830,6 +892,8 @@ class SyncLocalRepository {
     }
   }
 
+  // BANCA 33 — Converte o payload em colunas de ganho e realiza upsert local.
+  // 'ConflictAlgorithm.replace' substitui a linha com mesmo ID.
   Future<void> _upsertGanhoTxn(
     DatabaseExecutor db,
     Map<String, dynamic> payload,
@@ -845,6 +909,7 @@ class SyncLocalRepository {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  // BANCA 34 — Grava os valores de despesa na estrutura do SQLite.
   Future<void> _upsertDespesaTxn(
     DatabaseExecutor db,
     Map<String, dynamic> payload,
@@ -860,6 +925,7 @@ class SyncLocalRepository {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  // BANCA 35 — Grava início, fim e quilômetros rodados da jornada.
   Future<void> _upsertJornadaTxn(
     DatabaseExecutor db,
     Map<String, dynamic> payload,
@@ -874,6 +940,8 @@ class SyncLocalRepository {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  // BANCA 36 — Usa o timestamp devolvido pelo servidor; quando ele
+  // não estiver presente, usa a data da sincronização como fallback.
   String _serverUpdatedAt(Map<String, dynamic> item, DateTime fallback) {
     final value = item['data_atualizacao'] ?? item['atualizado_em'];
 
@@ -884,6 +952,7 @@ class SyncLocalRepository {
     return fallback.toUtc().toIso8601String();
   }
 
+  // BANCA 37 — Converte valores booleanos para 1/0, formato comum em SQLite.
   int _boolToInt(dynamic value) {
     if (value == true || value == 1 || value == 'true' || value == '1') {
       return 1;
@@ -892,6 +961,8 @@ class SyncLocalRepository {
     return 0;
   }
 
+  // BANCA 38 — Conta os registros de cada tabela local para conferência
+  // e testes da consistência antes/depois da sincronização.
   Future<Map<String, int>> localCounts() async {
     final db = await _db;
 
@@ -912,6 +983,8 @@ class SyncLocalRepository {
     };
   }
 
+  // BANCA 39 — Limpa os dados locais utilizando o AppDatabase.
+  // Deve ser utilizado com cuidado, por exemplo em fluxos de limpeza de sessão.
   Future<void> clearAll() {
     return _appDatabase.clearAllLocalData();
   }
