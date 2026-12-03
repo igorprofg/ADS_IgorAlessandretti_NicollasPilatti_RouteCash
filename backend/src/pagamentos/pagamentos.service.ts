@@ -11,13 +11,16 @@ export class PagamentosService {
   // (o mais recente é o primeiro da lista). Os pagamentos são registrados pelo administrador (RF18).
   async listar(usuarioId: string) {
     const pagamentos = await this.prisma.pagamento.findMany({
+
+      // garante que o usuário só veja os pagamentos das suas próprias assinaturas, e não de outros usuários.(isolamento de dados)
       where: { assinatura: { id_usuario: usuarioId } },
       include: {
         assinatura: { include: { plano: { select: { nome: true } } } },
       },
+      // traz o histórico ordenado do mais recente para o mais antigo, com a data de vencimento e a data de pagamento no formato YYYY-MM-DD.
       orderBy: [{ data_vencimento: 'desc' }, { data_cadastro: 'desc' }],
     });
-
+    // com o map é retornado apenas os campos que interessam para o front-end, e com o formato adequado.
     return pagamentos.map((p) => ({
       id_pagamento: p.id_pagamento,
       id_assinatura: p.id_assinatura,

@@ -41,11 +41,15 @@ export class AssinaturasController {
   // Emite autorização assinada de uso offline por até 7 dias.
   // NÃO utiliza AssinaturaAtivaGuard aqui porque o próprio
   // serviço valida e retorna o erro de domínio adequado.
+  // A autorização offline é necessária para o app funcionar mesmo sem internet.
+  // o serviço faz a validação com base na assinatura atual do usuário, que pode estar ativa ou não.
   @Get('autorizacao-offline')
   autorizacaoOffline(@UsuarioAtual() usuarioId: string) {
     return this.assinaturasService.emitirAutorizacaoOffline(usuarioId);
   }
 
+  // vai listar todas as assinaturas do usuário, incluindo as canceladas e expiradas lá no front-end, 
+  // para que o usuário possa ver o histórico de assinaturas.
   @Get()
   listar(@UsuarioAtual() usuarioId: string) {
     return this.assinaturasService.listar(usuarioId);

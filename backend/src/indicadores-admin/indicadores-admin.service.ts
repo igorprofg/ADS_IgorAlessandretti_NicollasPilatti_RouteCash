@@ -102,6 +102,8 @@ export class IndicadoresAdminService {
     pagos: { data_pagamento: Date | null; valor: Prisma.Decimal }[],
     faixa: Faixa | null,
   ) {
+
+    // cria mapa de receita por mês (YYYY-MM) a partir dos pagamentos pagos
     const porMes = new Map<string, number>();
     for (const pago of pagos) {
       if (!pago.data_pagamento) continue;
@@ -167,6 +169,10 @@ export class IndicadoresAdminService {
         _count: { _all: true },
         where: { data_cadastro: cadastradoNoPeriodo },
       }),
+
+      // aqui é importante que a contagem de pagamentos pendentes, vencidos e cancelados seja feita 
+      // com base na data de vencimento, enquanto a contagem de pagamentos pagos é feita com base na data de pagamento. 
+      // Isso garante que os indicadores reflitam corretamente o status dos pagamentos em relação ao período especificado.
       this.somar(SituacaoPagamento.PENDENTE, 'data_vencimento', faixa),
       this.somar(SituacaoPagamento.VENCIDO, 'data_vencimento', faixa),
       this.somar(SituacaoPagamento.CANCELADO, 'data_vencimento', faixa),

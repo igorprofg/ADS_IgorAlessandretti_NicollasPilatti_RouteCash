@@ -167,30 +167,23 @@ class _EarningListPageState extends ConsumerState<EarningListPage> {
     );
     if (!permitidoAoExcluir || !mounted) return;
 
-    try {
-      final repository = ref.read(syncRepositoryProvider);
+        try {
+      final repository = ref.read(earningRepositoryProvider);
 
-      final result = await repository.excluir(
-        entidade: 'ganho',
-        id: earning.idGanho,
-      );
+      final pendente = await repository.delete(earning.idGanho);
 
       if (!mounted) {
         return;
       }
 
-      if (!result.sucesso) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.motivo ?? 'Não foi possível excluir o ganho.'),
-          ),
-        );
-
-        return;
-      }
-
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ganho excluído com sucesso.')),
+        SnackBar(
+          content: Text(
+            pendente
+                ? 'Ganho removido do aparelho. Exclusão pendente de sincronização.'
+                : 'Ganho excluído com sucesso.',
+          ),
+        ),
       );
 
       await _loadEarnings();

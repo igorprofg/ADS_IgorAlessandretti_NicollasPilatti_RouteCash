@@ -195,6 +195,8 @@ export class AssinaturasService {
   //
   async contratar(
     usuarioId: string,
+    // esse DTO é o mesmo usado para contratar via Asaas, mas aqui não é necessário criar checkout.
+    // para validar o id_plano e evitar que o usuário tente contratar um plano inexistente. 
     dto: ContratarAssinaturaDto,
   ) {
     const plano =

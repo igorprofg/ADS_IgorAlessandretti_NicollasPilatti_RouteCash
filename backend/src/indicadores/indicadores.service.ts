@@ -13,7 +13,7 @@ const dividir = (a: number, b: number) => (b > 0 ? arredondar(a / b) : null);
 @Injectable()
 export class IndicadoresService {
   constructor(private readonly prisma: PrismaService) {}
-
+  //Se o motorista não enviar datas, o padrão é o dia atual (hoje()).
   // Data de hoje (do servidor) no formato AAAA-MM-DD
   private hoje() {
     const agora = new Date();
@@ -61,13 +61,13 @@ export class IndicadoresService {
 
   // HU28: indicadores calculados na hora, a partir dos lançamentos do período
   // HU29: como nada fica guardado em cache, qualquer edição/exclusão de ganho, despesa,
-  // jornada ou quilometragem já aparece no próximo cálculo (recálculo automático por construção)
+  // jornada ou quilometragem já aparece no próximo cálculo (recálculo automático por construção) 
   async calcular(usuarioId: string, filtro: ConsultaIndicadoresDto) {
     const { inicio, fim } = this.resolverPeriodo(filtro);
     const dataDe = this.dataUtc(inicio);
     const dataAte = this.dataUtc(fim);
     const { de, ate } = this.limitesLocais(inicio, fim);
-
+// os cálculos não possuem sinal de + ou - pois são somas de valores absolutos (ganhos, despesas, km) e horas trabalhadas.
     const [ganhos, despesas, jornadas] = await Promise.all([
       this.prisma.ganho.aggregate({
         _sum: { valor: true },
@@ -97,7 +97,7 @@ export class IndicadoresService {
     let minutos = 0;
     let km = 0;
     for (const j of jornadas) {
-      if (j.fim) minutos += (j.fim.getTime() - j.inicio.getTime()) / 60000;
+      if (j.fim) minutos += (j.fim.getTime() - j.inicio.getTime()) / 60000; // se divide por 60000 para converter de ms para minutos
       if (j.km_rodados !== null) km += Number(j.km_rodados);
     }
     const horas = minutos / 60;
