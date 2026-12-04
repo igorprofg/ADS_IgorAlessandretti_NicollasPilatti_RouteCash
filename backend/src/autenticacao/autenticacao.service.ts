@@ -33,7 +33,9 @@ export class AutenticacaoService {
 
     const payload = { sub: usuario.id_usuario, tipo: usuario.tipo_usuario };
     const access_token = await this.jwtService.signAsync(payload);
-
+//é aqui que o jwt gera o token de acesso (access_token) usando o payload que contém o ID do usuário e o tipo de usuário. 
+// Esse token é então retornado junto com as informações do usuário, excluindo a senha, para que o cliente possa usá-lo para 
+// autenticação em solicitações subsequentes.
     return {
       access_token,
       usuario: {

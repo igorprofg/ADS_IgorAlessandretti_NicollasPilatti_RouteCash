@@ -88,7 +88,8 @@ export class IndicadoresService {
         select: { inicio: true, fim: true, km_rodados: true },
       }),
     ]);
-
+// aqui é feito o cálculo do faturamento, despesas e lucro líquido com base nos resultados agregados 
+// de ganhos e despesas do motorista.
     const faturamento = Number(ganhos._sum.valor ?? 0); // RN32
     const totalDespesas = Number(despesas._sum.valor ?? 0); // RN33
     const lucroLiquido = faturamento - totalDespesas; // RN34
@@ -148,6 +149,8 @@ export class IndicadoresService {
           data: { gte: dataDe, lte: dataAte },
         },
       }),
+      //cálculo de despesas por dia, agrupando por data e somando os valores correspondentes, 
+      // filtrando pelo usuário e pelo período especificado.
       this.prisma.despesa.groupBy({
         by: ['data'],
         _sum: { valor: true },

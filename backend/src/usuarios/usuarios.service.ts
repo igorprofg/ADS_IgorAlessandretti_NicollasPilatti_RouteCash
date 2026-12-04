@@ -83,7 +83,8 @@ export class UsuariosService {
     });
     return { mensagem: 'Conta encerrada com sucesso' };
   }
-
+// o método semSenha é usado para remover a senha do objeto de usuário antes de retorná-lo, 
+// garantindo que a senha não seja exposta em respostas de API.
   private semSenha(usuario: { senha_hash: string; [key: string]: unknown }) {
     const { senha_hash, ...resto } = usuario;
     return resto;

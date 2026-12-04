@@ -57,11 +57,14 @@ export class IndicadoresAdminService {
     if (fimData.getTime() < inicioData.getTime()) {
       throw new BadRequestException('A data inicial não pode ser posterior à data final');
     }
+    // esse cálculo de dias inclui o último dia (fim - inicio + 1)
+    //o fim quer dizer que o último dia do período é incluído, 
+    // então adicionamos 1 ao cálculo de dias para garantir que o período seja contado corretamente.
     const dias = (fimData.getTime() - inicioData.getTime()) / MS_DIA + 1;
     if (dias > LIMITE_DIAS) {
       throw new BadRequestException(`O período máximo é de ${LIMITE_DIAS} dias`);
     }
-
+    // o [ai, mi, di] significa ano, mês e dia do início, e [af, mf, df] significa ano, mês e dia do fim.
     const [ai, mi, di] = inicio.split('-').map(Number);
     const [af, mf, df] = fim.split('-').map(Number);
     return {
@@ -110,7 +113,8 @@ export class IndicadoresAdminService {
       const mes = dia(pago.data_pagamento).slice(0, 7);
       porMes.set(mes, (porMes.get(mes) ?? 0) + Number(pago.valor));
     }
-
+  // aqui o faixa.inicioTexto.slice(0, 7); e faixa.fimTexto.slice(0, 7); 
+  // são usados para extrair o ano e o mês do início e do fim do período, respectivamente.
     let primeiroMes: string;
     let ultimoMes: string;
     if (faixa) {
@@ -144,7 +148,7 @@ export class IndicadoresAdminService {
     }
     return resultado;
   }
-
+// aqui obtem os indicadores administrativos com base no filtro fornecido, que pode incluir um período específico.
   async obter(filtro: ConsultarIndicadoresAdminDto) {
     const faixa = this.resolverPeriodo(filtro);
     const cadastradoNoPeriodo = faixa
